@@ -5,6 +5,7 @@ import { ArrowDownLeft, ArrowRightLeft, ArrowUpRight, Trash2 } from 'lucide-reac
 import { colors as c } from '../constants/theme';
 import { useLanguage } from '../localization/LanguageProvider';
 import { loanActivityIncoming, loanActivityLabel } from '../services/history';
+import { displayDate } from '../services/dates';
 import { formatMoney } from '../services/money';
 import { HistoryItem } from '../types';
 
@@ -17,9 +18,7 @@ export function HistoryRow({item,onDelete}:{item:HistoryItem;onDelete?:()=>void}
  const Icon=transfer?ArrowRightLeft:incoming?ArrowDownLeft:ArrowUpRight;
  const color=transfer?c.blue:incoming?c.green:c.red;
  const date=transaction?.occurred_at ?? activity!.occurred_at;
- // Interpret stored date-only strings as local calendar dates, not UTC.
- const [year,month,day]=date.slice(0,10).split('-').map(Number);
- const dateLabel=new Date(year,month-1,day).toLocaleDateString('en-IN');
+ const dateLabel=displayDate(date);
  const label=activity ? `${t(loanActivityLabel(activity))} ${activity.person_name}` : transaction!.description || t(transfer?'Transfer':incoming?'Income':'Expense');
  const kind=activity?.account_kind ?? transaction!.account_kind;
  return <View style={{flexDirection:'row',alignItems:'center',borderBottomColor:c.border,borderBottomWidth:1}}>

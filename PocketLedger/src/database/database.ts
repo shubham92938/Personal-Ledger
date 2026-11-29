@@ -1,5 +1,5 @@
 import * as SQLite from 'expo-sqlite';
-import { Account, AccountKind, LedgerTransaction, TransactionInput, Loan, LoanInput, Repayment, LoanActivity } from '../types';
+import { Account, AccountKind, LedgerTransaction, TransactionInput, Loan, LoanInput, Repayment, LoanActivity, LoanPriority } from '../types';
 import { calculateLoan, dateDay, localToday } from '../services/interest';
 import { assertEditableTransaction } from '../services/accounts';
 
@@ -128,7 +128,11 @@ async function deleteAccountInternal(id: number) {
 
 async function listLoansInternal(): Promise<Loan[]> {
   const db = await database();
-  return db.getAllAsync<Loan>(`SELECT l.*, p.name AS person_name, p.phone, a.name AS account_name, a.kind AS account_kind FROM loans l JOIN people p ON p.id=l.person_id JOIN accounts a ON a.id=l.account_id WHERE l.deleted_at IS NULL ORDER BY l.started_on DESC,l.id DESC`);
+  // Priority is an append-only loan audit event, so old schema-3 backups remain compatible.
+  // Only these events determine priority; financial edit/delete audit records do not.
+  return db.getAllAsync<Loan>(`SELECT l.*, p.name AS person_name, p.phone, a.name AS account_name, a.kind AS account_kind,
+    CASE WHEN (SELECT log.after_json FROM audit_logs log WHERE log.entity='loan' AND log.entity_id=l.id AND log.action='priority' ORDER BY log.id DESC LIMIT 1)='"high"' THEN 'high' ELSE 'normal' END AS priority
+    FROM loans l JOIN people p ON p.id=l.person_id JOIN accounts a ON a.id=l.account_id WHERE l.deleted_at IS NULL ORDER BY l.started_on DESC,l.id DESC`);
 }
 async function listRepaymentsInternal(loanId: number): Promise<Repayment[]> {
   const db = await database();
@@ -136,6 +140,7 @@ async function listRepaymentsInternal(loanId: number): Promise<Repayment[]> {
 }
 async function createLoanInternal(input: LoanInput, balanceKind?: AccountKind): Promise<number> {
   const today = localToday();
+  if (input.priority && !['normal','high'].includes(input.priority)) throw new Error('Choose a valid priority.');
   if (!input.person_name.trim() || (!input.account_id && !balanceKind) || !['borrowed','lent'].includes(input.direction)) throw new Error('Enter a name and select an account.');
   dateDay(input.started_on);
   if (input.started_on > today) throw new Error('Loan date cannot be in the future.');
@@ -151,6 +156,7 @@ async function createLoanInternal(input: LoanInput, balanceKind?: AccountKind): 
     const result = await db.runAsync('INSERT INTO loans(person_id,direction,principal_paise,account_id,rate_bps,rate_period,started_on,due_on,notes) VALUES(?,?,?,?,?,?,?,?,?)',person.lastInsertRowId,input.direction,input.principal_paise,accountId,input.rate_bps,input.rate_period,input.started_on,input.due_on,input.notes.trim());
     loanId = result.lastInsertRowId;
     await db.runAsync('INSERT INTO audit_logs(entity,entity_id,action,after_json,created_at) VALUES(?,?,?,?,?)','loan',loanId,'create',JSON.stringify({...input,account_id:accountId}),new Date().toISOString());
+    if (input.priority === 'high') await db.runAsync('INSERT INTO audit_logs(entity,entity_id,action,after_json,created_at) VALUES(?,?,?,?,?)','loan',loanId,'priority',JSON.stringify('high'),new Date().toISOString());
   });
   return loanId;
 }
@@ -180,6 +186,15 @@ async function updateLoanDetailsInternal(id: number, name: string, phone: string
     await db.runAsync('UPDATE people SET name=?,phone=? WHERE id=?',name.trim(),phone.trim(),before.person_id);
     await db.runAsync('UPDATE loans SET due_on=?,notes=? WHERE id=?',dueOn,notes.trim(),id);
     await db.runAsync('INSERT INTO audit_logs(entity,entity_id,action,before_json,after_json,created_at) VALUES(?,?,?,?,?,?)','loan',id,'edit',JSON.stringify(before),JSON.stringify({name:name.trim(),phone:phone.trim(),due_on:dueOn,notes:notes.trim()}),new Date().toISOString());
+  });
+}
+async function setLoanPriorityInternal(id:number, priority:LoanPriority):Promise<void> {
+  if(priority!=='normal' && priority!=='high') throw new Error('Choose a valid priority.');
+  const db=await database();
+  await db.withTransactionAsync(async()=>{
+    const loan=await db.getFirstAsync('SELECT id FROM loans WHERE id=? AND deleted_at IS NULL',id);
+    if(!loan)throw new Error('Loan not found.');
+    await db.runAsync('INSERT INTO audit_logs(entity,entity_id,action,after_json,created_at) VALUES(?,?,?,?,?)','loan',id,'priority',JSON.stringify(priority),new Date().toISOString());
   });
 }
 async function deleteLoanInternal(id: number): Promise<void> {
@@ -236,6 +251,9 @@ export const createLoan = (input: LoanInput, balanceKind: AccountKind) => serial
 export const addRepayment = (id: number, amount: number, paidOn: string, notes: string, balanceKind: AccountKind) => serial(() => addRepaymentInternal(id,0,amount,paidOn,notes,balanceKind));
 
 export const updateLoanDetails = (id: number, name: string, phone: string, dueOn: string | null, notes: string) => serial(() => updateLoanDetailsInternal(id,name,phone,dueOn,notes));
+export const setLoanPriority = (id:number, priority:LoanPriority) => serial(() => setLoanPriorityInternal(id,priority));
+/** Read loans and their payments without interleaving a ledger write. */
+export const listPeopleLedger = () => serial(async () => {const loans=await listLoansInternal();const pairs=await Promise.all(loans.map(async loan=>[loan.id,await listRepaymentsInternal(loan.id)] as const));return {loans,payments:Object.fromEntries(pairs)};});
 export const deleteLoan = (id: number) => serial(() => deleteLoanInternal(id));
 export const deleteRepayment = (id: number) => serial(() => deleteRepaymentInternal(id));
 export const listAuditLogs = () => serial(listAuditLogsInternal);
