@@ -1,8 +1,11 @@
 import type { AccountKind, LoanDirection } from '../types';
 
-/** Take is money to receive back; Give is money to return. */
+/** Take means borrowing; Give means lending. Labels describe the initial money movement. */
 export function directionLabel(direction: LoanDirection): 'Take' | 'Give' {
-  return direction === 'lent' ? 'Take' : 'Give';
+  return direction === 'borrowed' ? 'Take' : 'Give';
+}
+export function directionForLabel(label:'Take'|'Give'):LoanDirection {
+  return label==='Take'?'borrowed':'lent';
 }
 /** Borrowed cash goes into the pocket unless the user chooses online. */
 export function initialLoanBalance(direction: LoanDirection): AccountKind | null {

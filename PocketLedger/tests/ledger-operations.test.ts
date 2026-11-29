@@ -6,6 +6,9 @@ import ts from 'typescript';
 import * as interest from '../src/services/interest.ts';
 import * as accounts from '../src/services/accounts.ts';
 import { translate } from '../src/localization/translations.ts';
+import { directionForLabel } from '../src/services/loanPresentation.ts';
+import { summarizePeople } from '../src/services/people.ts';
+import { loanActivityIncoming } from '../src/services/history.ts';
 
 // Execute the actual repository database functions against a Node SQLite adapter.
 // This covers business/SQL behavior, not Expo's native SQLite bridge.
@@ -186,4 +189,30 @@ test('borrowing adds to the chosen pocket and repayments reduce it without chang
   await ledger.deleteLoan(borrowed);history=await ledger.listHistory();assert.equal(history.loanActivity.length,0);
   assert.deepEqual((await ledger.listAccounts()).map((a:any)=>a.balance_paise),[50000,25000]);
  } finally {sql.close();}
+});
+
+
+test('People Take and Give update total available in the right direction without duplicating entries',async()=>{
+ const {ledger,sql}=makeLedger();
+ try{
+  await ledger.database();sql.exec("INSERT INTO accounts(name,kind,opening_paise) VALUES('Cash','cash',50000),('Online','online',25000)");
+  const today=interest.localToday();const terms={phone:'',account_id:0,rate_bps:0,rate_period:'monthly',started_on:today,due_on:null,notes:''};
+  const total=async()=>accounts.accountTotals(await ledger.listAccounts());
+  assert.deepEqual(await total(),{cash:50000,online:25000,total:75000});
+  const taken=await ledger.createLoan({...terms,person_name:'Lender',direction:directionForLabel('Take'),principal_paise:100000,priority:'high'},'cash');
+  assert.deepEqual(await total(),{cash:150000,online:25000,total:175000});
+  const given=await ledger.createLoan({...terms,person_name:'Borrower',direction:directionForLabel('Give'),principal_paise:20000},'online');
+  assert.deepEqual(await total(),{cash:150000,online:5000,total:155000});
+  let data=await ledger.listPeopleLedger();let summary=summarizePeople(data.loans,data.payments,today);
+  assert.deepEqual(summary.totals,{borrowed:100000,lent:20000});assert.deepEqual(summary.priorityTotals,{borrowed:100000,lent:0});
+  await ledger.addRepayment(taken,30000,today,'','cash');await ledger.addRepayment(given,10000,today,'','online');
+  assert.deepEqual(await total(),{cash:120000,online:15000,total:135000});
+  data=await ledger.listPeopleLedger();summary=summarizePeople(data.loans,data.payments,today);
+  assert.deepEqual(summary.totals,{borrowed:70000,lent:10000});
+  const history=await ledger.listHistory();assert.equal(history.transactions.length,0);assert.equal(history.loanActivity.length,4);
+  for(const event of history.loanActivity)assert.equal(loanActivityIncoming(event),event.event_type==='loan'?event.direction==='borrowed':event.direction==='lent');
+  await ledger.deleteLoan(taken);await ledger.deleteLoan(given);
+  assert.deepEqual(await total(),{cash:50000,online:25000,total:75000});
+  assert.equal((await ledger.listHistory()).loanActivity.length,0);
+ }finally{sql.close();}
 });
