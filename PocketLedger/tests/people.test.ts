@@ -21,3 +21,11 @@ test('dates round-trip without timezone changes, preserve older years and reject
  assert.equal(parseDate('29/02/24'),'2024-02-29');assert.equal(parseDate('29/02/25'),null);assert.equal(parseDate('31/04/26'),null);assert.equal(parseDate('2026-01-01'),null);
  assert.equal(parseDateFilter('02/26'),'2026-02');assert.equal(parseDateFilter('29/02/24'),'2024-02-29');assert.equal(parseDateFilter('13/26'),null);
 });
+
+test('Take and Give keep their existing meanings and pick sensible balances',async()=>{
+ const {directionLabel,initialLoanBalance,repaymentBalance}=await import('../src/services/loanPresentation.ts');
+ assert.equal(directionLabel('lent'),'Take');assert.equal(directionLabel('borrowed'),'Give');
+ assert.equal(initialLoanBalance('borrowed'),'cash');assert.equal(initialLoanBalance('lent'),null);
+ assert.equal(repaymentBalance(null,'cash'),'cash');assert.equal(repaymentBalance(null,'online'),'online');
+ assert.equal(repaymentBalance('online','cash'),'online');assert.equal(repaymentBalance('cash','online'),'cash');
+});
