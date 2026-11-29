@@ -109,3 +109,21 @@ npx eas-cli@latest build --platform android --profile production
 ```
 
 The `production` profile in `eas.json` requests an APK. EAS requires an Expo account, project configuration, network access and signing credentials. The EAS project ID and Google OAuth clients are deliberately not hardcoded. Building does not make the currently incomplete app production-ready.
+
+## GitHub Actions test APK
+
+The **Build Android test APK** GitHub Actions workflow generates the native Android
+project and builds an APK with the JavaScript included. Once the workflow exists on
+`main`, open **Actions → Build Android test APK → Run workflow**, choose a branch,
+and start it. When it succeeds, download **PocketLedger-Android-test-APK** from
+that run's **Artifacts** section and unzip it. GitHub artifacts expire after seven
+days (or sooner if repository settings require it).
+
+This is a **test APK**, signed with the generated project's publicly known debug
+key—not a production signing key. It requires no Expo account and no running Metro
+server. It is not suitable for Play Store release or real financial records. Its
+signature differs from a properly signed release, so Android will not update an
+existing release installation with it. Uninstalling an existing app can delete its
+data; do not uninstall without a separately verified backup. Google Drive backup
+and email backup are not configured by this workflow. Use EAS or a securely managed
+production key for a distributable build, and verify behavior on a real device.
