@@ -79,5 +79,26 @@ export const hindi: Record<string,string> = {
   "Add money I lent":"दिए हुए पैसे जोड़ें",
   "Add money I borrowed":"लिए हुए पैसे जोड़ें",
 
+  "Take":"लेना है",
+  "Give":"देना है",
+  "Take and Give":"लेना और देना",
+  "Take / Give":"लेना / देना",
+  "+  Add Take":"+  लेना जोड़ें",
+  "+  Add Give":"+  देना जोड़ें",
+  "Add Take":"लेना जोड़ें",
+  "Add Give":"देना जोड़ें",
+  "Take: money you will get back.":"लेना: पैसे जो आपको वापस मिलेंगे।",
+  "Give: money you need to pay back.":"देना: पैसे जो आपको वापस देने हैं।",
+  "Money to take will appear here.":"लेने वाले पैसे यहाँ दिखेंगे।",
+  "Money to give will appear here.":"देने वाले पैसे यहाँ दिखेंगे।",
+  "You give money now and will take it back later.":"आप अभी पैसे दे रहे हैं और बाद में वापस लेंगे।",
+  "You receive money now and will give it back later.":"आपको अभी पैसे मिल रहे हैं और बाद में वापस देने हैं।",
+  "This adds the money to Cash in Pocket.":"यह रकम आपकी जेब के नकद में जुड़ जाएगी।",
+  "This adds the money to your Online Balance.":"यह रकम आपके ऑनलाइन बैलेंस में जुड़ जाएगी।",
+  "This payment reduces Cash in Pocket.":"इस भुगतान से आपकी जेब का नकद कम होगा।",
+  "This payment reduces your Online Balance.":"इस भुगतान से आपका ऑनलाइन बैलेंस कम होगा।",
+  "This payment adds to Cash in Pocket.":"इस भुगतान से आपकी जेब का नकद बढ़ेगा।",
+  "This payment adds to your Online Balance.":"इस भुगतान से आपका ऑनलाइन बैलेंस बढ़ेगा।",
+
 };
 export function translate(language: Language, text: string): string {return language === 'hi' ? (hindi[text] ?? text) : text;}

@@ -160,3 +160,30 @@ test('priority is stored in the ledger backup, changes safely, and does not alte
   sql.exec('DROP TRIGGER reject_priority');await ledger.deleteLoan(ordinary);await assert.rejects(()=>ledger.setLoanPriority(ordinary,'normal'),/not found/);
  }finally{sql.close();}
 });
+
+test('borrowing adds to the chosen pocket and repayments reduce it without changing People calculations',async()=>{
+ const {ledger,sql}=makeLedger();
+ try {
+  await ledger.database();sql.exec("INSERT INTO accounts(name,kind,opening_paise) VALUES('Cash','cash',50000),('Online','online',25000)");
+  const today=interest.localToday();
+  const borrowed=await ledger.createLoan({person_name:'Ravi',phone:'',direction:'borrowed',principal_paise:100000,account_id:0,rate_bps:0,rate_period:'monthly',started_on:today,due_on:null,notes:''},'cash');
+  assert.deepEqual((await ledger.listAccounts()).map((a:any)=>a.balance_paise),[150000,25000]);
+  let loan=(await ledger.listLoans()).find((l:any)=>l.id===borrowed);
+  assert.equal(interest.calculateLoan(loan,await ledger.listRepayments(borrowed),today).outstanding,100000);
+  await ledger.addRepayment(borrowed,30000,today,'','cash');
+  assert.deepEqual((await ledger.listAccounts()).map((a:any)=>a.balance_paise),[120000,25000]);
+  loan=(await ledger.listLoans()).find((l:any)=>l.id===borrowed);
+  assert.equal(interest.calculateLoan(loan,await ledger.listRepayments(borrowed),today).outstanding,70000);
+  let history=await ledger.listHistory();assert.equal(history.transactions.length,0);
+  assert.deepEqual(history.loanActivity.map((row:any)=>[row.event_type,row.direction,row.amount_paise,row.account_kind]),[['loan','borrowed',100000,'cash'],['repayment','borrowed',30000,'cash']]);
+  // Repaying from another balance changes only that balance; no amount is double-counted.
+  await ledger.addRepayment(borrowed,20000,today,'','online');
+  assert.deepEqual((await ledger.listAccounts()).map((a:any)=>a.balance_paise),[120000,5000]);
+  assert.equal(interest.calculateLoan(loan,await ledger.listRepayments(borrowed),today).outstanding,50000);
+  const first=(await ledger.listRepayments(borrowed))[0];await ledger.deleteRepayment(first.id);
+  assert.deepEqual((await ledger.listAccounts()).map((a:any)=>a.balance_paise),[150000,5000]);
+  assert.equal(interest.calculateLoan(loan,await ledger.listRepayments(borrowed),today).outstanding,80000);
+  await ledger.deleteLoan(borrowed);history=await ledger.listHistory();assert.equal(history.loanActivity.length,0);
+  assert.deepEqual((await ledger.listAccounts()).map((a:any)=>a.balance_paise),[50000,25000]);
+ } finally {sql.close();}
+});
