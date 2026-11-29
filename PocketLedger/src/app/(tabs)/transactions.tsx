@@ -8,6 +8,7 @@ import { HistoryRow } from '../../components/HistoryRow';
 import { ConfirmDelete } from '../../components/ConfirmDelete';
 import { deleteTransaction, deleteLoan, deleteRepayment } from '../../database/database';
 import { deleteHistoryItem, deletionMessage } from '../../services/historyDeletion';
+import { parseDateFilter } from '../../services/dates';
 import { HistoryItem } from '../../types';
 import { colors as c } from '../../constants/theme';
 import { useLanguage } from '../../localization/LanguageProvider';
@@ -21,11 +22,12 @@ export default function Transactions(){
   catch(e){setDeleteError(e instanceof Error?e.message:'Could not delete. Try again.');}
   finally{deletingRef.current=false;setDeleting(false);}
  }
- const filtered=useMemo(()=>filterHistory(items,filter,date,query),[items,filter,date,query]);
+ const isoDate=date.trim()?parseDateFilter(date):null;
+ const filtered=useMemo(()=>filterHistory(items,filter,isoDate||'',query),[items,filter,isoDate,query]);
  return <Screen><Header title="Transactions" right={<Pressable onPress={()=>router.push('/transaction/add')} accessibilityLabel={t('Add transaction')}><Plus color={c.red} size={26}/></Pressable>}/>
  <View style={{flexDirection:'row',flexWrap:'wrap',gap:7,marginBottom:16}}>{([['all','All'],['income','Income'],['expense','Expense'],['loans','Loans']] as const).map(([value,label])=><Chip key={value} label={label} active={filter===value} onPress={()=>setFilter(value)}/>)}</View>
  <Text style={{color:c.muted,fontSize:12,lineHeight:18,marginBottom:14}}>{t("Tap an entry to see details. Tap the bin to delete it.")}</Text>
- <Field label="Search" placeholder="Description, category or person" value={query} onChangeText={setQuery}/><Field label="Date filter (optional)" placeholder="YYYY-MM or YYYY-MM-DD" value={date} onChangeText={setDate}/>
+ <Field label="Search" placeholder="Description, category or person" value={query} onChangeText={setQuery}/><Field label="Date filter (optional)" placeholder="MM/YY or DD/MM/YY" value={date} onChangeText={setDate}/>{!!date.trim()&&!isoDate&&<Text style={{color:c.warning,marginBottom:12}}>{t('Enter a date as MM/YY or DD/MM/YY. Two-digit years mean 2000 to 2099.')}</Text>}
  {!!notice&&<Text accessibilityRole="alert" style={{color:c.green,marginBottom:12}}>{t(notice)}</Text>}
- {loading?<Loading/>:error?<Text style={{color:c.red}}>{t(error)}</Text>:filtered.length?<View style={{backgroundColor:c.card,paddingHorizontal:14,borderRadius:15}}>{filtered.map(item=><HistoryRow key={historyKey(item)} item={item} onDelete={()=>{setDeleteError('');setSelected(item);}}/>)}</View>:<Empty icon={ReceiptText} title="No transactions found" description="Add an entry or change your search."/>}<ConfirmDelete visible={!!selected} title={selected?.type==='loan'&&selected.activity.event_type==='loan'?'Delete this loan?':selected?.type==='loan'?'Delete this payment?':'Delete this entry?'} message={selected?deletionMessage(selected):''} busy={deleting} error={deleteError} onCancel={()=>setSelected(null)} onConfirm={()=>void removeSelected()}/></Screen>;
+ {loading?<Loading/>:error?<Text style={{color:c.red}}>{t(error)}</Text>:date.trim()&&!isoDate?null:filtered.length?<View style={{backgroundColor:c.card,paddingHorizontal:14,borderRadius:15}}>{filtered.map(item=><HistoryRow key={historyKey(item)} item={item} onDelete={()=>{setDeleteError('');setSelected(item);}}/>)}</View>:<Empty icon={ReceiptText} title="No transactions found" description="Add an entry or change your search."/>}<ConfirmDelete visible={!!selected} title={selected?.type==='loan'&&selected.activity.event_type==='loan'?'Delete this loan?':selected?.type==='loan'?'Delete this payment?':'Delete this entry?'} message={selected?deletionMessage(selected):''} busy={deleting} error={deleteError} onCancel={()=>setSelected(null)} onConfirm={()=>void removeSelected()}/></Screen>;
 }

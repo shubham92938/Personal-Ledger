@@ -142,3 +142,21 @@ test('deleting entries reverses balances, hides history and keeps audit records 
   assert.equal(sql.prepare("SELECT count(*) AS n FROM audit_logs WHERE entity IN ('loan','repayment') AND action='delete'").get()?.n,2);
  }finally{sql.close();}
 });
+
+test('priority is stored in the ledger backup, changes safely, and does not alter balances',async()=>{
+ const {ledger,sql}=makeLedger();
+ try{
+  await ledger.database();const today=interest.localToday();
+  const input={person_name:'A',phone:'',direction:'lent',principal_paise:1000,account_id:0,rate_bps:0,rate_period:'monthly',started_on:today,due_on:null,notes:''};
+  const ordinary=await ledger.createLoan(input,'cash');const high=await ledger.createLoan({...input,person_name:'B',priority:'high'},'cash');
+  let records=await ledger.listLoans();assert.equal(records.find((x:any)=>x.id===ordinary).priority,'normal');assert.equal(records.find((x:any)=>x.id===high).priority,'high');
+  const balance=(await ledger.listAccounts())[0].balance_paise;
+  await ledger.setLoanPriority(ordinary,'high');await ledger.setLoanPriority(high,'normal');
+  records=(await ledger.listPeopleLedger()).loans;assert.equal(records.find((x:any)=>x.id===ordinary).priority,'high');assert.equal(records.find((x:any)=>x.id===high).priority,'normal');
+  assert.equal((await ledger.listAccounts())[0].balance_paise,balance);
+  sql.exec("CREATE TRIGGER reject_priority BEFORE INSERT ON audit_logs WHEN NEW.action='priority' BEGIN SELECT RAISE(ABORT, 'priority failed'); END;");
+  await assert.rejects(()=>ledger.setLoanPriority(ordinary,'normal'),/priority failed/);
+  assert.equal((await ledger.listLoans()).find((x:any)=>x.id===ordinary).priority,'high');
+  sql.exec('DROP TRIGGER reject_priority');await ledger.deleteLoan(ordinary);await assert.rejects(()=>ledger.setLoanPriority(ordinary,'normal'),/not found/);
+ }finally{sql.close();}
+});

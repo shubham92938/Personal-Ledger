@@ -1,4 +1,3 @@
-import { useLanguage } from '../../localization/LanguageProvider';
 import React, { useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { router } from 'expo-router';
@@ -6,23 +5,30 @@ import { UsersRound, ChevronRight } from 'lucide-react-native';
 import { Button, Chip, Empty, Header, Loading, Screen } from '../../components/ui';
 import { useLoans } from '../../components/useLoans';
 import { colors as c } from '../../constants/theme';
-import { calculateLoan, localToday } from '../../services/interest';
+import { localToday } from '../../services/interest';
+import { summarizePeople } from '../../services/people';
+import { displayDate } from '../../services/dates';
 import { formatMoney } from '../../services/money';
 import { LoanDirection } from '../../types';
-export default function People() {const {t}=useLanguage();
-  const {loans, payments, loading, error} = useLoans();
-  const [direction, setDirection] = useState<LoanDirection>('lent');
-  const records = loans.filter(loan => loan.direction === direction);
-  return <Screen><Header title="People"/>
-    <View style={{flexDirection:'row',gap:8,marginBottom:18}}><View style={{flex:1}}><Chip label="They owe me" active={direction==='lent'} onPress={()=>setDirection('lent')}/></View><View style={{flex:1}}><Chip label="I owe them" active={direction==='borrowed'} onPress={()=>setDirection('borrowed')}/></View></View>
-    <Text style={{color:c.muted,fontSize:12,lineHeight:18,marginBottom:16}}>{t(direction==='lent'?'You lent money. They will pay you back.':'You borrowed money. You will pay them back.')}</Text>
-    {loading ? <Loading/> : error ? <Text style={{color:c.red}}>{t(error)}</Text> : records.length ? records.map(loan => {
-      let outstanding: string; let status: string; let interest: string | null = null;
-      try { const result = calculateLoan(loan, payments[loan.id] || [], localToday()); outstanding = formatMoney(result.outstanding); status = result.settled ? 'Settled' : 'Left to pay'; if (loan.rate_bps > 0) interest = formatMoney(result.interestRemaining); }
-      catch { outstanding = 'Unavailable'; status = 'Check loan details'; }
-      return <Pressable key={loan.id} onPress={()=>router.push({pathname:'/loan/[id]',params:{id:String(loan.id)}})} style={{backgroundColor:c.card,borderRadius:16,padding:16,marginBottom:10,flexDirection:'row',alignItems:'center',gap:13}}><View style={{backgroundColor:c.blue,width:43,height:43,borderRadius:22,alignItems:'center',justifyContent:'center'}}><Text style={{fontWeight:'700',fontSize:19,color:c.white}}>{loan.person_name.charAt(0).toUpperCase()}</Text></View><View style={{flex:1}}><Text style={{color:c.white,fontWeight:'700',fontSize:15}}>{loan.person_name}</Text><Text style={{color:c.muted,fontSize:12,marginTop:5}}>{t(status)}{loan.due_on ? ` · ${t('Due')} ${loan.due_on}` : ''}</Text>{interest !== null && <Text style={{color:c.muted,fontSize:11,marginTop:4}}>{t('Unpaid interest')}: {interest}</Text>}</View><Text style={{color:loan.direction==='lent'?c.green:c.red,fontWeight:'700'}}>{outstanding}</Text><ChevronRight color={c.muted} size={17}/></Pressable>;
-    }) : <Empty icon={UsersRound} title="No loans yet" description={direction==='lent'?'Money you lend will appear here.':'Money you borrow will appear here.'}/>}
-    <View style={{height:20}}/><Button title={direction==='lent'?'+  Add money I lent':'+  Add money I borrowed'} onPress={()=>router.push({pathname:'/loan/add',params:{direction}})}/>
-    <Text style={{color:c.muted,fontSize:12,lineHeight:19,marginTop:18}}>{t("Loans and payments change your balance. You can see them in Transactions, separate from income and expenses.")}</Text>
-  </Screen>;
+import { useLanguage } from '../../localization/LanguageProvider';
+
+export default function People() {
+ const {t}=useLanguage();const {loans,payments,loading,error}=useLoans();
+ const [direction,setDirection]=useState<LoanDirection>('lent');const [onlyHigh,setOnlyHigh]=useState(false);
+ const summary=!loading&&!error?summarizePeople(loans,payments,localToday()):null;
+ const records=summary?.entries.filter(({loan})=>loan.direction===direction&&(!onlyHigh||loan.priority==='high'))||[];
+ return <Screen><Header title="People"/>
+ {loading?<Loading/>:error?<Text style={{color:c.red}}>{t(error)}</Text>:summary&&<>
+  <Text style={{color:c.white,fontWeight:'700',fontSize:17,marginBottom:10}}>{t('Money to take and give')}</Text>
+  <View style={{flexDirection:'row',gap:10,marginBottom:8}}>{([['lent','To take',c.green],['borrowed','To give',c.red]] as const).map(([kind,label,color])=><Pressable accessibilityRole="button" accessibilityLabel={t(label)} key={kind} onPress={()=>setDirection(kind)} style={{flex:1,backgroundColor:c.card,borderColor:direction===kind?color:c.border,borderWidth:1,borderRadius:14,padding:14}}><Text style={{color:c.muted,fontSize:12}}>{t(label)}</Text><Text style={{color,fontSize:19,fontWeight:'800',marginTop:6}}>{summary!.unavailable[kind]?t('Unavailable'):formatMoney(summary!.totals[kind])}</Text><Text style={{color:c.muted,fontSize:11,marginTop:7}}>{t('High priority')}: {summary!.unavailable[kind]?t('Unavailable'):formatMoney(summary!.priorityTotals[kind])}</Text></Pressable>)}</View>
+  <Text style={{color:c.muted,fontSize:12,lineHeight:18,marginBottom:18}}>{t('Totals include unpaid interest as of today. Tap a total to see its loans.')}</Text>
+  {(summary.unavailable.lent||summary.unavailable.borrowed)&&<Text style={{color:c.warning,marginBottom:12}}>{t('Cannot calculate totals. Please check your loan details.')}</Text>}
+  <View style={{flexDirection:'row',gap:8,marginBottom:12}}><View style={{flex:1}}><Chip label="They owe me" active={direction==='lent'} onPress={()=>setDirection('lent')}/></View><View style={{flex:1}}><Chip label="I owe them" active={direction==='borrowed'} onPress={()=>setDirection('borrowed')}/></View></View>
+  <Text style={{color:c.muted,fontSize:12,lineHeight:18,marginBottom:12}}>{t(direction==='lent'?'You lent money. They will pay you back.':'You borrowed money. You will pay them back.')}</Text>
+  <View style={{flexDirection:'row',gap:8,marginBottom:14}}><Chip label="All" active={!onlyHigh} onPress={()=>setOnlyHigh(false)}/><Chip label="High priority" active={onlyHigh} onPress={()=>setOnlyHigh(true)}/></View>
+  {records.length?records.map(({loan,result})=><Pressable accessibilityRole="button" key={loan.id} onPress={()=>router.push({pathname:'/loan/[id]',params:{id:String(loan.id)}})} style={{backgroundColor:c.card,borderRadius:16,padding:16,marginBottom:10,flexDirection:'row',alignItems:'center',gap:13}}><View style={{backgroundColor:c.blue,width:43,height:43,borderRadius:22,alignItems:'center',justifyContent:'center'}}><Text style={{fontWeight:'700',fontSize:19,color:c.white}}>{loan.person_name.charAt(0).toUpperCase()}</Text></View><View style={{flex:1}}><Text style={{color:c.white,fontWeight:'700',fontSize:15}}>{loan.person_name}</Text><Text style={{color:c.muted,fontSize:12,marginTop:5}}>{t(!result?'Check loan details':result.settled?'Settled':'Left to pay')}{loan.due_on?` · ${t('Due')} ${displayDate(loan.due_on)}`:''}</Text>{loan.priority==='high'&&<Text style={{color:c.warning,fontSize:12,marginTop:5,fontWeight:'700'}}>{t('High priority')}</Text>}</View><Text style={{color:loan.direction==='lent'?c.green:c.red,fontWeight:'700'}}>{result?formatMoney(result.outstanding):t('Unavailable')}</Text><ChevronRight color={c.muted} size={17}/></Pressable>):<Empty icon={UsersRound} title={onlyHigh?'No high priority loans':'No loans yet'} description={onlyHigh?'Open a loan to mark it as high priority.':direction==='lent'?'Money you lend will appear here.':'Money you borrow will appear here.'}/>}
+  <View style={{height:20}}/><Button title={direction==='lent'?'+  Add money I lent':'+  Add money I borrowed'} onPress={()=>router.push({pathname:'/loan/add',params:{direction}})}/>
+  <Text style={{color:c.muted,fontSize:12,lineHeight:19,marginTop:18}}>{t('Loans and payments change your balance. You can see them in Transactions, separate from income and expenses.')}</Text>
+ </>}
+ </Screen>;
 }
