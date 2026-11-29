@@ -80,6 +80,8 @@ test('new balance type is created atomically and rejected saves leave no account
 });
 test('language translations use English fallback for unknown text',()=>{
  assert.equal(translate('hi','Cash'),'नकद');
+ assert.equal(translate('hi','Delete this entry?'),'यह लेन-देन हटाएँ?');
+ assert.notEqual(translate('hi','This will delete this payment and update your balance and the amount left. A record of the change will be kept.'),'This will delete this payment and update your balance and the amount left. A record of the change will be kept.');
  assert.equal(translate('en','Cash'),'Cash');
  assert.equal(translate('hi','A customer name'),'A customer name');
 });
@@ -109,4 +111,34 @@ test('both loan directions, interest, repayments and history share one consisten
   assert.equal((await ledger.listAccounts())[0].balance_paise,900000);
   assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM transactions').get()?.n,0);
  } finally {sql.close();}
+});
+
+test('deleting entries reverses balances, hides history and keeps audit records atomically',async()=>{
+ const {ledger,sql}=makeLedger();
+ try{
+  await ledger.database();sql.exec("INSERT INTO accounts(name,kind,opening_paise) VALUES('Cash','cash',10000),('Bank','online',20000)");
+  const input={kind:'income',amount_paise:1000,account_id:1,destination_id:null,occurred_at:'2026-01-01T10:00:00',description:'Pay',category:''};
+  await ledger.saveTransaction(input,undefined,'cash');await ledger.saveTransaction({...input,kind:'expense',amount_paise:300},undefined,'cash');
+  sql.exec("INSERT INTO transactions(kind,amount_paise,account_id,destination_id,occurred_at) VALUES('transfer',200,1,2,'2026-01-01T10:00:00')");
+  assert.deepEqual((await ledger.listAccounts()).map((a:any)=>a.balance_paise),[10500,20200]);
+  sql.exec("CREATE TRIGGER reject_delete_audit BEFORE INSERT ON audit_logs WHEN NEW.action='delete' BEGIN SELECT RAISE(ABORT, 'audit failure'); END;");
+  await assert.rejects(()=>ledger.deleteTransaction(1),/audit failure/);
+  assert.equal((await ledger.listHistory()).transactions.length,3);
+  assert.deepEqual((await ledger.listAccounts()).map((a:any)=>a.balance_paise),[10500,20200]);
+  sql.exec('DROP TRIGGER reject_delete_audit');
+  await ledger.deleteTransaction(1);await ledger.deleteTransaction(2);await ledger.deleteTransaction(3);
+  assert.equal((await ledger.listHistory()).transactions.length,0);
+  assert.deepEqual((await ledger.listAccounts()).map((a:any)=>a.balance_paise),[10000,20000]);
+  assert.equal(sql.prepare("SELECT count(*) AS n FROM audit_logs WHERE entity='transaction' AND action='delete'").get()?.n,3);
+  await assert.rejects(()=>ledger.deleteTransaction(1),/not found/);
+  const today=interest.localToday();const loan=await ledger.createLoan({person_name:'A',phone:'',direction:'borrowed',principal_paise:1000,account_id:0,rate_bps:0,rate_period:'monthly',started_on:today,due_on:null,notes:''},'cash');
+  await ledger.addRepayment(loan,200,today,'','online');
+  const payment=(await ledger.listRepayments(loan))[0];await ledger.deleteRepayment(payment.id);
+  assert.deepEqual((await ledger.listAccounts()).map((a:any)=>a.balance_paise),[11000,20000]);
+  assert.equal((await ledger.listRepayments(loan)).length,0);
+  await ledger.addRepayment(loan,300,today,'','online');await ledger.deleteLoan(loan);
+  assert.equal((await ledger.listHistory()).loanActivity.length,0);
+  assert.deepEqual((await ledger.listAccounts()).map((a:any)=>a.balance_paise),[10000,20000]);
+  assert.equal(sql.prepare("SELECT count(*) AS n FROM audit_logs WHERE entity IN ('loan','repayment') AND action='delete'").get()?.n,2);
+ }finally{sql.close();}
 });
